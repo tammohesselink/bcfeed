@@ -39,14 +39,6 @@ def extract_bandcamp_description(html_text: str) -> str | None:
     try:
         soup = BeautifulSoup(html_text, "html.parser")
 
-        def _collect(el):
-            if not el:
-                return ""
-            text = el.get_text("\n")
-            text = text.replace("\r\n", "\n")
-            lines = [ln.strip() for ln in text.split("\n")]
-            text = "\n".join(lines)
-            return re.sub(r"\n{3,}", "\n\n", text).strip("\n")
 
         about = soup.find(id="tralbum-about") or soup.find(
             "div", class_="tralbum-about"
@@ -63,12 +55,6 @@ def extract_bandcamp_description(html_text: str) -> str | None:
         if parts:
             return "\n\n".join(parts)
         
-        first_line, *_ = credits_text.split('\n', 1)
-        release_date_str = first_line.strip()
-        parsed_release_date = parse_text_date(release_date_str)
-
-        is_forthcoming_release = (parsed_release_date > datetime.date.today())
-
         meta = soup.find("meta", attrs={"property": "og:description"}) or soup.find(
             "meta", attrs={"name": "description"}
         )
@@ -78,6 +64,21 @@ def extract_bandcamp_description(html_text: str) -> str | None:
         return None
     return None
 
+def extract_release_date(html_text: str) -> datetime.date | None:
+    soup = BeautifulSoup(html_text, "html.parser")
+
+    credits = soup.find(class_="tralbum-credits") or soup.find(id="tralbum-credits")
+    credits_text = _collect(credits)
+
+    if not credits_text:
+        return False
+
+    first_line, *_ = credits_text.split('\n', 1)
+    release_date_str = first_line.strip()
+
+    parsed_release_date = parse_text_date(release_date_str)
+    return parsed_release_date
+
 
 def build_embed_url(item_id: Optional[int], is_track: bool) -> Optional[str]:
     if not item_id:
@@ -85,3 +86,12 @@ def build_embed_url(item_id: Optional[int], is_track: bool) -> Optional[str]:
     kind = "track" if is_track else "album"
     base = "https://bandcamp.com/EmbeddedPlayer"
     return f"{base}/{kind}={item_id}/size=large/bgcol=ffffff/linkcol=0687f5/tracklist=true/artwork=small/transparent=true/"
+
+def _collect(el):
+    if not el:
+        return ""
+    text = el.get_text("\n")
+    text = text.replace("\r\n", "\n")
+    lines = [ln.strip() for ln in text.split("\n")]
+    text = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip("\n")
