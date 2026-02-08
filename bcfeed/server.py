@@ -26,7 +26,6 @@ from queue import SimpleQueue
 from werkzeug.serving import make_server, WSGIRequestHandler
 
 from bcfeed.bandcamp import (
-    extract_bc_meta,
     extract_bandcamp_description,
     build_embed_url,
 )
@@ -51,6 +50,8 @@ from bcfeed.paths import (
 from bcfeed.session_store import scrape_status_for_range, get_full_release_cache
 from bcfeed.pipeline import populate_release_cache, MaxResultsExceeded
 from bcfeed.gmail import _find_credentials_file, GmailAuthError, gmail_authenticate
+from bcfeed.util import url_is_track
+from bcfeed.bandcamp import extract_item_id, extract_release_date
 
 app = Flask(__name__)
 
@@ -218,7 +219,7 @@ def _save_embed_cache(cache: dict) -> None:
 
 
 def _save_embed_metadata(
-    url: str, *, release_id=None, is_track=None, embed_url=None, description=None
+    url: str, *, release_id=None, is_track=None, embed_url=None, description=None, release_date=None
 ) -> None:
     if not url:
         return
@@ -229,6 +230,7 @@ def _save_embed_metadata(
         "is_track": existing.get("is_track"),
         "embed_url": existing.get("embed_url"),
         "description": existing.get("description"),
+        "release_date": existing.get("release_date"),
     }
     if release_id is not None:
         merged["release_id"] = release_id
@@ -238,6 +240,8 @@ def _save_embed_metadata(
         merged["embed_url"] = embed_url
     if description is not None:
         merged["description"] = description
+    if release_date is not None:
+        merged["release_date"] = release_date
     cache[url] = merged
     _save_embed_cache(cache)
 
@@ -326,6 +330,8 @@ def releases_endpoint():
                     rel["is_track"] = meta.get("is_track")
                 if meta.get("description"):
                     rel["description"] = meta.get("description")
+                if meta.get("release_date"):
+                    rel["release_date"] = meta.get("release_date")
     except Exception as exc:
         return _corsify(jsonify({"error": f"Failed to load releases: {exc}"})), 500
     return _corsify(jsonify({"releases": releases}))
@@ -451,16 +457,26 @@ def embed_meta():
         ), 502
 
     html_text = resp.text
-    data = extract_bc_meta(html_text)
+
     description = extract_bandcamp_description(html_text)
-    if not data:
+    item_id = extract_item_id(html_text)
+
+    if not item_id:
         return _corsify(
-            jsonify({"error": "Unable to find bc-page-properties meta"})
+            jsonify({"error": "Unable to find item id"})
         ), 404
 
-    item_id = data.get("item_id")
-    is_track = (data.get("item_type") == "track") or (data.get("item_type") == "t")
-    embed_url = build_embed_url(item_id, is_track)
+    is_track = url_is_track(release_url)
+    release_date = extract_release_date(html_text)
+    if release_date:
+        release_date_str = release_date.isoformat()
+    else:
+        release_date_str = None
+        # TODO: this is for debugging purposes, remove later
+        print(f"No release date found for {release_url}")
+        print(description)
+
+    embed_url = build_embed_url(item_id, is_track=is_track)
 
     # Persist embed metadata for future sessions.
     _save_embed_metadata(
@@ -469,6 +485,7 @@ def embed_meta():
         is_track=is_track,
         embed_url=embed_url,
         description=description,
+        release_date=release_date_str,
     )
 
     response = jsonify(
@@ -477,6 +494,7 @@ def embed_meta():
             "is_track": is_track,
             "embed_url": embed_url,
             "description": description,
+            "release_date": release_date_str,
         }
     )
     return _corsify(response)

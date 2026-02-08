@@ -263,6 +263,7 @@
       starred: new Set(),
       showOnlyStarred: false,
       hideViewed: false,
+      hideForthcoming: false,
       hideViewedSnapshot: new Set(),
       expandedKey: null,
       dateFilterFrom: "",
@@ -407,6 +408,15 @@
       return value;
     }
 
+    function isForthcomingRelease(release) {
+      if (!release.release_date) return false;
+      const releaseDate = parseDateString(release.release_date);
+      if (!releaseDate) return false;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return releaseDate > today;
+    }
+
     function pageUrlFor(release) {
       const url = release.url || "";
       if (!url) return "#";
@@ -439,6 +449,9 @@
         }
         if (data.description) {
           release.description = data.description;
+        }
+        if (data.release_date) {
+          release.release_date = data.release_date;
         }
         return embedUrl;
       };
@@ -674,6 +687,14 @@
           if (!db) return -1;
           return da > db ? dir : -dir;
         }
+        if (sortKey === "release_date") {
+          const da = normalizeDateString(a.release_date);
+          const db = normalizeDateString(b.release_date);
+          if (da === db) return 0;
+          if (!da) return 1;
+          if (!db) return -1;
+          return da > db ? dir : -dir;
+        }
         const av = (a[sortKey] || "").toLowerCase();
         const bv = (b[sortKey] || "").toLowerCase();
         if (av === bv) return 0;
@@ -694,7 +715,7 @@
       const tr = document.createElement("tr");
       tr.className = "detail-row";
       const td = document.createElement("td");
-      td.colSpan = 6;
+      td.colSpan = 8;
 
       td.innerHTML = `
         <div class="detail-card">
@@ -736,6 +757,10 @@
           if (!key || !state.starred.has(key)) return false;
         }
 
+        if (state.hideForthcoming) {
+          if (isForthcomingRelease(r)) return false;
+        }
+
         if (state.hideViewed && state.hideViewedSnapshot.size > 0) {
           if (state.expandedKey && key === state.expandedKey) return true;
           return !state.hideViewedSnapshot.has(key);
@@ -753,6 +778,13 @@
         tr.dataset.key = key;
         tr.dataset.page = release.page_name || "";
         tr.tabIndex = 0;
+        const releaseStatusBullet = (() => {
+          if (!release.release_date) return "";
+          const isForthcoming = isForthcomingRelease(release);
+          const bulletColor = isForthcoming ? "#ff5f5f" : "#5fcc5f";
+          const bulletTitle = isForthcoming ? "Pre-order / Forthcoming" : "Released";
+          return `<span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${bulletColor};" title="${bulletTitle}"></span>`;
+        })();
         tr.innerHTML = `
           <td style="width:24px;"><span class="row-dot"></span></td>
           <td style="width:34px; text-align:center;">
@@ -766,6 +798,8 @@
           <td><a class="link" href="${pageUrlFor(release)}" target="_blank" rel="noopener">${release.artist || "—"}</a></td>
           <td data-title-cell><a class="link" href="${release.url || "#"}" target="_blank" rel="noopener" data-title-link>${release.title || "—"}</a>${state.showCachedBadges && release.embed_url ? ' <span class="cached-badge">cached</span>' : ''}</td>
           <td>${formatDate(release.date)}</td>
+          <td>${release.release_date ? formatDate(release.release_date) : "—"}</td>
+          <td style="text-align:center;">${releaseStatusBullet}</td>
         `;
         const existingRead = state.viewed.has(key);
         const initialDot = tr.querySelector(".row-dot");
@@ -970,6 +1004,7 @@
     const settingsReset = document.getElementById("settings-reset");
     const hideViewedBtn = document.getElementById("hide-viewed-btn");
     const showStarredBtn = document.getElementById("show-starred-btn");
+    const hideForthcomingBtn = document.getElementById("hide-forthcoming-btn");
     const markSeenBtn = document.getElementById("mark-seen");
     const markUnseenBtn = document.getElementById("mark-unseen");
     const dateFilterFrom = document.getElementById("date-filter-from");
@@ -1092,6 +1127,11 @@
         showStarredBtn.setAttribute("aria-pressed", String(state.showOnlyStarred));
         showStarredBtn.title = state.showOnlyStarred ? "Showing only starred releases" : "Show all releases";
       }
+      if (hideForthcomingBtn) {
+        hideForthcomingBtn.classList.toggle("toggle-active", state.hideForthcoming);
+        hideForthcomingBtn.setAttribute("aria-pressed", String(state.hideForthcoming));
+        hideForthcomingBtn.title = state.hideForthcoming ? "Showing only releases (hiding pre-orders)" : "Show all releases";
+      }
     }
 
     function applyHideViewed(checked) {
@@ -1114,6 +1154,13 @@
     if (showStarredBtn) {
       showStarredBtn.addEventListener("click", () => {
         state.showOnlyStarred = !state.showOnlyStarred;
+        refreshToggleButtons();
+        renderTable();
+      });
+    }
+    if (hideForthcomingBtn) {
+      hideForthcomingBtn.addEventListener("click", () => {
+        state.hideForthcoming = !state.hideForthcoming;
         refreshToggleButtons();
         renderTable();
       });

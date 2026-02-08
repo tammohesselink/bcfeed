@@ -29,6 +29,28 @@ def parse_date(val, *, allow_none: bool = False) -> datetime.date | None:
         return None
     raise ValueError("Incorrect date format, should be YYYY-MM-DD or RFC 2822 date")
 
+def parse_text_date(date_text: str) -> datetime.date | None:
+    """Parse a text date
+    
+    - 'released January 16, 2026'
+    - 'releases December 31, 2025'
+    - 'from {RELEASE_NAME}, released January 23, 2026'
+    - 'from {RELEASE_NAME}, releases December 31, 2025'
+    """
+    if not date_text:
+        return None
+    text = date_text.strip()
+    if text.startswith("released "):
+        text = text[9:]
+    if text.startswith("releases "):
+        text = text[9:]
+    if text.startswith("from "):
+        return parse_text_date(text.split(", ", 1)[1].strip())
+    try:
+        return datetime.datetime.strptime(text, "%B %d, %Y").date()
+    except ValueError:
+        return None
+
 
 def construct_release(
     is_track=None,
@@ -93,3 +115,10 @@ def dedupe_by_date(items: Iterable[dict], *, keep: str = "last") -> list[dict]:
     deduped = [item for _, item in kept.values()]
     deduped.extend(without_url)
     return deduped
+
+def url_is_track(url: str) -> bool:
+    if "/track/" in url:
+        return True
+    if "/album/" in url:
+        return False
+    raise ValueError("The url given does not contain either an album or a track")
