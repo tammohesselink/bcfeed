@@ -457,7 +457,7 @@ def embed_meta():
     description = extract_bandcamp_description(html_text)
     item_id = extract_item_id(html_text)
     is_track = url_is_track(release_url)
-    is_forthcoming_release = extract_release_date(html_text) > datetime.date.today()
+    release_date = extract_release_date(html_text)
 
     embed_url = build_embed_url(item_id, is_track=is_track)
 
@@ -476,7 +476,7 @@ def embed_meta():
             "is_track": is_track,
             "embed_url": embed_url,
             "description": description,
-            "is_forthcoming_release": is_forthcoming_release,
+            "release_date": release_date,
         }
     )
     return _corsify(response)

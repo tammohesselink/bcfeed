@@ -263,6 +263,7 @@
       starred: new Set(),
       showOnlyStarred: false,
       hideViewed: false,
+      hideForthcoming: false,
       hideViewedSnapshot: new Set(),
       expandedKey: null,
       dateFilterFrom: "",
@@ -407,6 +408,15 @@
       return value;
     }
 
+    function isForthcomingRelease(release) {
+      if (!release.release_date) return false;
+      const releaseDate = parseDateString(release.release_date);
+      if (!releaseDate) return false;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return releaseDate > today;
+    }
+
     function pageUrlFor(release) {
       const url = release.url || "";
       if (!url) return "#";
@@ -439,6 +449,9 @@
         }
         if (data.description) {
           release.description = data.description;
+        }
+        if (data.release_date) {
+          release.release_date = data.release_date;
         }
         return embedUrl;
       };
@@ -736,6 +749,10 @@
           if (!key || !state.starred.has(key)) return false;
         }
 
+        if (state.hideForthcoming) {
+          if (isForthcomingRelease(r)) return false;
+        }
+
         if (state.hideViewed && state.hideViewedSnapshot.size > 0) {
           if (state.expandedKey && key === state.expandedKey) return true;
           return !state.hideViewedSnapshot.has(key);
@@ -970,6 +987,7 @@
     const settingsReset = document.getElementById("settings-reset");
     const hideViewedBtn = document.getElementById("hide-viewed-btn");
     const showStarredBtn = document.getElementById("show-starred-btn");
+    const hideForthcomingBtn = document.getElementById("hide-forthcoming-btn");
     const markSeenBtn = document.getElementById("mark-seen");
     const markUnseenBtn = document.getElementById("mark-unseen");
     const dateFilterFrom = document.getElementById("date-filter-from");
@@ -1092,6 +1110,11 @@
         showStarredBtn.setAttribute("aria-pressed", String(state.showOnlyStarred));
         showStarredBtn.title = state.showOnlyStarred ? "Showing only starred releases" : "Show all releases";
       }
+      if (hideForthcomingBtn) {
+        hideForthcomingBtn.classList.toggle("toggle-active", state.hideForthcoming);
+        hideForthcomingBtn.setAttribute("aria-pressed", String(state.hideForthcoming));
+        hideForthcomingBtn.title = state.hideForthcoming ? "Showing only releases (hiding pre-orders)" : "Show all releases";
+      }
     }
 
     function applyHideViewed(checked) {
@@ -1114,6 +1137,13 @@
     if (showStarredBtn) {
       showStarredBtn.addEventListener("click", () => {
         state.showOnlyStarred = !state.showOnlyStarred;
+        refreshToggleButtons();
+        renderTable();
+      });
+    }
+    if (hideForthcomingBtn) {
+      hideForthcomingBtn.addEventListener("click", () => {
+        state.hideForthcoming = !state.hideForthcoming;
         refreshToggleButtons();
         renderTable();
       });
