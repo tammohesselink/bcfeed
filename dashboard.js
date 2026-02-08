@@ -715,7 +715,7 @@
       const tr = document.createElement("tr");
       tr.className = "detail-row";
       const td = document.createElement("td");
-      td.colSpan = 7;
+      td.colSpan = 8;
 
       td.innerHTML = `
         <div class="detail-card">
@@ -778,6 +778,13 @@
         tr.dataset.key = key;
         tr.dataset.page = release.page_name || "";
         tr.tabIndex = 0;
+        const releaseStatusBullet = (() => {
+          if (!release.release_date) return "";
+          const isForthcoming = isForthcomingRelease(release);
+          const bulletColor = isForthcoming ? "#ff5f5f" : "#5fcc5f";
+          const bulletTitle = isForthcoming ? "Pre-order / Forthcoming" : "Released";
+          return `<span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${bulletColor};" title="${bulletTitle}"></span>`;
+        })();
         tr.innerHTML = `
           <td style="width:24px;"><span class="row-dot"></span></td>
           <td style="width:34px; text-align:center;">
@@ -792,6 +799,7 @@
           <td data-title-cell><a class="link" href="${release.url || "#"}" target="_blank" rel="noopener" data-title-link>${release.title || "—"}</a>${state.showCachedBadges && release.embed_url ? ' <span class="cached-badge">cached</span>' : ''}</td>
           <td>${formatDate(release.date)}</td>
           <td>${release.release_date ? formatDate(release.release_date) : "—"}</td>
+          <td style="text-align:center;">${releaseStatusBullet}</td>
         `;
         const existingRead = state.viewed.has(key);
         const initialDot = tr.querySelector(".row-dot");
