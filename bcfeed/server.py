@@ -51,6 +51,8 @@ from bcfeed.paths import (
 from bcfeed.session_store import scrape_status_for_range, get_full_release_cache
 from bcfeed.pipeline import populate_release_cache, MaxResultsExceeded
 from bcfeed.gmail import _find_credentials_file, GmailAuthError, gmail_authenticate
+from bcfeed.util import url_is_track
+from bcfeed.bandcamp import extract_item_id
 
 app = Flask(__name__)
 
@@ -451,16 +453,12 @@ def embed_meta():
         ), 502
 
     html_text = resp.text
-    data = extract_bc_meta(html_text)
-    description = extract_bandcamp_description(html_text)
-    if not data:
-        return _corsify(
-            jsonify({"error": "Unable to find bc-page-properties meta"})
-        ), 404
 
-    item_id = data.get("item_id")
-    is_track = (data.get("item_type") == "track") or (data.get("item_type") == "t")
-    embed_url = build_embed_url(item_id, is_track)
+    description = extract_bandcamp_description(html_text)
+    item_id = extract_item_id(html_text)
+    is_track = url_is_track(release_url)
+    
+    embed_url = build_embed_url(item_id, is_track=is_track)
 
     # Persist embed metadata for future sessions.
     _save_embed_metadata(

@@ -1,4 +1,4 @@
-from bcfeed.util import parse_text_date
+from bcfeed.util import parse_text_date, url_is_track
 import datetime
 import pytest
 
@@ -23,3 +23,16 @@ import pytest
 )
 def test_parse_text_date(input_text, expected):
     assert parse_text_date(input_text) == expected
+
+@pytest.mark.parametrize(
+    "input_url,expected",
+    [("https://sunsofarqa.bandcamp.com/track/whirling-full-youth-greg-hunter-mix", True),
+     ("https://sunsofarqa.bandcamp.com/album/whirling-full-youth-greg-hunter-mix", False),
+     ("https://google.com", ValueError())]
+)
+def test_url_is_track(input_url: str, expected: bool | Exception):
+    if not isinstance(expected, ValueError):
+        assert url_is_track(input_url) == expected
+    else:
+        with pytest.raises(ValueError):
+            url_is_track(input_url)

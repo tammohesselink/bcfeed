@@ -9,9 +9,19 @@ import datetime
 from bs4 import BeautifulSoup
 
 from bcfeed.util import parse_text_date
+from bcfeed.server import _corsify, jsonify
 
+def extract_item_id(html_text: str) -> Optional[int]:
+    bc_meta = _extract_bc_meta(html_text)
 
-def extract_bc_meta(html_text: str) -> Optional[dict]:
+    if not bc_meta:
+        return _corsify(
+            jsonify({"error": "Unable to find bc-page-properties meta"})
+        ), 404
+
+    return bc_meta.get("item_id")
+
+def _extract_bc_meta(html_text: str) -> Optional[dict]:
     soup = BeautifulSoup(html_text, "html.parser")
     meta = soup.find("meta", attrs={"name": "bc-page-properties"})
     if not meta or "content" not in meta.attrs:

@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 import re
 
 from bcfeed.paths import get_data_dir, GMAIL_CREDENTIALS_FILE, GMAIL_TOKEN_FILE
-
+from bcfeed.util import url_is_track
 
 @dataclass
 class EmailReleaseInfo:
@@ -278,7 +278,7 @@ def scrape_info_from_email(email_text, subject=None) -> EmailReleaseInfo | None:
 
     # track (vs release) flag
     release_path = str(furl(release_url).path).lower()
-    is_track = "/track/" in release_path
+    is_track = url_is_track(release_url)
 
     # attempt to scrape artist/release/page from the email itself
     # formats:

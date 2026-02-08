@@ -105,3 +105,10 @@ def dedupe_by_date(items: Iterable[dict], *, keep: str = "last") -> list[dict]:
     deduped = [item for _, item in kept.values()]
     deduped.extend(without_url)
     return deduped
+
+def url_is_track(url: str) -> bool:
+    if "/track/" in url:
+        return True
+    if "/album/" in url:
+        return False
+    raise ValueError("The url given does not contain either an album or a track")
