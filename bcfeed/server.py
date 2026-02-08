@@ -468,7 +468,13 @@ def embed_meta():
 
     is_track = url_is_track(release_url)
     release_date = extract_release_date(html_text)
-    release_date_str = release_date.isoformat() if release_date else None
+    if release_date:
+        release_date_str = release_date.isoformat()
+    else:
+        release_date_str = None
+        # TODO: this is for debugging purposes, remove later
+        print(f"No release date found for {release_url}")
+        print(description)
 
     embed_url = build_embed_url(item_id, is_track=is_track)
 
