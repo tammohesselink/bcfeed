@@ -34,6 +34,7 @@ from bcfeed.paths import (
     DATA_DIR,
     VIEWED_PATH,
     STARRED_PATH,
+    FOLDERS_PATH,
     RELEASE_CACHE_PATH,
     EMPTY_DATES_PATH,
     SCRAPE_STATUS_PATH,
@@ -202,6 +203,31 @@ def _save_starred(items: set[str]) -> None:
     _save_set(STARRED_PATH, items)
 
 
+def _load_folders() -> dict:
+    if not FOLDERS_PATH.exists():
+        return {"starred": []}
+    try:
+        data = json.loads(FOLDERS_PATH.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {"starred": []}
+        for folder_name in data:
+            if not isinstance(data[folder_name], list):
+                data[folder_name] = []
+        return data
+    except Exception:
+        return {"starred": []}
+
+
+def _save_folders(folders: dict) -> None:
+    tmp = FOLDERS_PATH.with_suffix(".tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp.write_text(json.dumps(folders, indent=2), encoding="utf-8")
+    try:
+        tmp.replace(FOLDERS_PATH)
+    except FileNotFoundError:
+        FOLDERS_PATH.write_text(json.dumps(folders, indent=2), encoding="utf-8")
+
+
 def _load_embed_cache() -> dict:
     if not EMBED_CACHE_PATH.exists():
         return {}
@@ -357,6 +383,70 @@ def starred_state():
         items.discard(url)
     _save_starred(items)
     return _corsify(jsonify({"ok": True}))
+
+
+@app.route("/folders", methods=["GET", "POST", "DELETE", "OPTIONS"])
+def folders_endpoint():
+    if request.method == "OPTIONS":
+        return _corsify(app.response_class(status=204))
+    
+    if request.method == "GET":
+        folders = _load_folders()
+        return _corsify(jsonify({"folders": folders}))
+    
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        action = data.get("action")
+        
+        if action == "create":
+            folder_name = data.get("folder_name", "").strip()
+            if not folder_name:
+                return _corsify(jsonify({"error": "Missing folder_name"})), 400
+            folders = _load_folders()
+            if folder_name in folders:
+                return _corsify(jsonify({"error": "Folder already exists"})), 400
+            folders[folder_name] = []
+            _save_folders(folders)
+            return _corsify(jsonify({"ok": True, "folders": folders}))
+        
+        elif action == "add":
+            folder_name = data.get("folder_name", "").strip()
+            url = data.get("url", "").strip()
+            if not folder_name or not url:
+                return _corsify(jsonify({"error": "Missing folder_name or url"})), 400
+            folders = _load_folders()
+            if folder_name not in folders:
+                folders[folder_name] = []
+            if url not in folders[folder_name]:
+                folders[folder_name].append(url)
+            _save_folders(folders)
+            return _corsify(jsonify({"ok": True, "folders": folders}))
+        
+        elif action == "remove":
+            folder_name = data.get("folder_name", "").strip()
+            url = data.get("url", "").strip()
+            if not folder_name or not url:
+                return _corsify(jsonify({"error": "Missing folder_name or url"})), 400
+            folders = _load_folders()
+            if folder_name in folders and url in folders[folder_name]:
+                folders[folder_name].remove(url)
+            _save_folders(folders)
+            return _corsify(jsonify({"ok": True, "folders": folders}))
+        
+        return _corsify(jsonify({"error": "Invalid action"})), 400
+    
+    if request.method == "DELETE":
+        data = request.get_json(silent=True) or {}
+        folder_name = data.get("folder_name", "").strip()
+        if not folder_name:
+            return _corsify(jsonify({"error": "Missing folder_name"})), 400
+        if folder_name == "starred":
+            return _corsify(jsonify({"error": "Cannot delete starred folder"})), 400
+        folders = _load_folders()
+        if folder_name in folders:
+            del folders[folder_name]
+            _save_folders(folders)
+        return _corsify(jsonify({"ok": True, "folders": folders}))
 
 
 @app.route("/config.json", methods=["GET"])
@@ -554,6 +644,8 @@ def reset_caches():
             cleared.append(VIEWED_PATH.name)
         if _safe_unlink(STARRED_PATH):
             cleared.append(STARRED_PATH.name)
+        if _safe_unlink(FOLDERS_PATH):
+            cleared.append(FOLDERS_PATH.name)
 
     return _corsify(jsonify({"ok": True, "cleared": cleared, "errors": errors}))
 

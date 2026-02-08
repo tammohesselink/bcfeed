@@ -19,6 +19,7 @@
     let clearCredsUrl = apiRoot ? `${apiRoot}/clear-credentials` : null;
     let loadCredsUrl = apiRoot ? `${apiRoot}/load-credentials` : null;
     let starredApi = apiRoot ? `${apiRoot}/starred-state` : null;
+    let foldersApi = apiRoot ? `${apiRoot}/folders` : null;
     let clearStatusOnLoad = false;
     let showDevSettings = false;
     let missingToken = false;
@@ -53,6 +54,7 @@
     clearCredsUrl = apiRoot ? `${apiRoot}/clear-credentials` : null;
     loadCredsUrl = apiRoot ? `${apiRoot}/load-credentials` : null;
     starredApi = apiRoot ? `${apiRoot}/starred-state` : null;
+    foldersApi = apiRoot ? `${apiRoot}/folders` : null;
     if (config && config.default_theme) defaultTheme = config.default_theme;
     if (config && typeof config.clear_status_on_load !== "undefined") {
       clearStatusOnLoad = asBool(config.clear_status_on_load);
@@ -118,6 +120,16 @@
         return new Set(data.starred);
       }
       return new Set();
+    }
+    async function loadFolders() {
+      if (!foldersApi) throw new Error("Proxy not configured");
+      const resp = await fetch(foldersApi);
+      if (!resp.ok) throw new Error(`Folders unavailable (HTTP ${resp.status})`);
+      const data = await resp.json();
+      if (data && data.folders) {
+        return data.folders;
+      }
+      return { starred: [] };
     }
     async function fetchReleases() {
       if (!apiRoot) throw new Error("Proxy not configured");
@@ -204,6 +216,84 @@
         console.warn("Failed to persist starred state to API", err);
       }
     }
+    async function addToFolder(folderName, url) {
+      if (!foldersApi || !url) return;
+      try {
+        const resp = await fetch(foldersApi, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({action: "add", folder_name: folderName, url}),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          state.folders = data.folders || {};
+        }
+      } catch (err) {
+        console.warn("Failed to add to folder", err);
+      }
+    }
+    async function removeFromFolder(folderName, url) {
+      if (!foldersApi || !url) return;
+      try {
+        const resp = await fetch(foldersApi, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({action: "remove", folder_name: folderName, url}),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          state.folders = data.folders || {};
+        }
+      } catch (err) {
+        console.warn("Failed to remove from folder", err);
+      }
+    }
+    async function createFolder(folderName) {
+      if (!foldersApi || !folderName) return false;
+      try {
+        const resp = await fetch(foldersApi, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({action: "create", folder_name: folderName}),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          state.folders = data.folders || {};
+          return true;
+        } else {
+          const data = await resp.json();
+          alert(data.error || "Failed to create folder");
+          return false;
+        }
+      } catch (err) {
+        console.warn("Failed to create folder", err);
+        alert("Failed to create folder");
+        return false;
+      }
+    }
+    async function deleteFolder(folderName) {
+      if (!foldersApi || !folderName) return false;
+      try {
+        const resp = await fetch(foldersApi, {
+          method: "DELETE",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({folder_name: folderName}),
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          state.folders = data.folders || {};
+          return true;
+        } else {
+          const data = await resp.json();
+          alert(data.error || "Failed to delete folder");
+          return false;
+        }
+      } catch (err) {
+        console.warn("Failed to delete folder", err);
+        alert("Failed to delete folder");
+        return false;
+      }
+    }
     function setViewed(release, isRead) {
       const key = releaseKey(release);
       if (!key) return;
@@ -240,6 +330,14 @@
         state.starred.delete(key);
       }
       persistStarredRemote(release.url || key, isStarred);
+      
+      const url = release.url || key;
+      if (isStarred) {
+        addToFolder("starred", url);
+      } else {
+        removeFromFolder("starred", url);
+      }
+      
       if (rowEl) {
         rowEl.classList.toggle("starred", isStarred);
       }
@@ -261,6 +359,8 @@
       showOnlyLabels: new Set(),
       viewed: new Set(),
       starred: new Set(),
+      folders: {},
+      activeFolderFilter: null,
       showOnlyStarred: false,
       hideViewed: false,
       hideForthcoming: false,
@@ -757,6 +857,12 @@
           if (!key || !state.starred.has(key)) return false;
         }
 
+        if (state.activeFolderFilter) {
+          const url = r.url || key;
+          const folderUrls = state.folders[state.activeFolderFilter] || [];
+          if (!folderUrls.includes(url)) return false;
+        }
+
         if (state.hideForthcoming) {
           if (isForthcomingRelease(r)) return false;
         }
@@ -813,8 +919,7 @@
         if (starBtn) {
           starBtn.addEventListener("click", (evt) => {
             evt.stopPropagation();
-            const next = !state.starred.has(key);
-            setStarred(release, next, {row: tr, button: starBtn});
+            showFolderDropdown(evt, release, tr, starBtn);
           });
         }
         if (state.starred.has(key)) {
@@ -1005,6 +1110,13 @@
     const hideViewedBtn = document.getElementById("hide-viewed-btn");
     const showStarredBtn = document.getElementById("show-starred-btn");
     const hideForthcomingBtn = document.getElementById("hide-forthcoming-btn");
+    const manageFoldersBtn = document.getElementById("manage-folders-btn");
+    const foldersBackdrop = document.getElementById("folders-backdrop");
+    const foldersClose = document.getElementById("folders-close");
+    const newFolderNameInput = document.getElementById("new-folder-name");
+    const createFolderBtn = document.getElementById("create-folder-btn");
+    const foldersList = document.getElementById("folders-list");
+    const folderButtonsContainer = document.getElementById("folder-buttons");
     const markSeenBtn = document.getElementById("mark-seen");
     const markUnseenBtn = document.getElementById("mark-unseen");
     const dateFilterFrom = document.getElementById("date-filter-from");
@@ -1097,6 +1209,8 @@
       }
       state.viewed = new Set();
       state.starred = new Set();
+      state.folders = { starred: [] };
+      state.activeFolderFilter = null;
       releases.forEach(r => {
         delete r.embed_url;
         delete r.release_id;
@@ -1132,6 +1246,280 @@
         hideForthcomingBtn.setAttribute("aria-pressed", String(state.hideForthcoming));
         hideForthcomingBtn.title = state.hideForthcoming ? "Showing only releases (hiding pre-orders)" : "Show all releases";
       }
+      renderFolderButtons();
+    }
+
+    function renderFolderButtons() {
+      if (!folderButtonsContainer) return;
+      folderButtonsContainer.innerHTML = "";
+      
+      const folderNames = Object.keys(state.folders).filter(name => name !== "starred").sort();
+      
+      folderNames.forEach(folderName => {
+        const btn = document.createElement("button");
+        btn.className = "button toggle-button";
+        btn.textContent = folderName;
+        btn.setAttribute("aria-pressed", String(state.activeFolderFilter === folderName));
+        btn.classList.toggle("toggle-active", state.activeFolderFilter === folderName);
+        btn.title = state.activeFolderFilter === folderName 
+          ? `Showing only ${folderName} releases` 
+          : `Show ${folderName} releases`;
+        
+        btn.addEventListener("click", () => {
+          if (state.activeFolderFilter === folderName) {
+            state.activeFolderFilter = null;
+          } else {
+            state.activeFolderFilter = folderName;
+            state.showOnlyStarred = false;
+          }
+          refreshToggleButtons();
+          renderTable();
+        });
+        
+        folderButtonsContainer.appendChild(btn);
+      });
+    }
+
+    function renderFoldersList() {
+      if (!foldersList) return;
+      foldersList.innerHTML = "";
+      
+      const folderNames = Object.keys(state.folders).sort();
+      
+      if (folderNames.length === 0 || (folderNames.length === 1 && folderNames[0] === "starred")) {
+        foldersList.innerHTML = '<div style="color:var(--muted); font-size:12px;">No custom folders yet. Create one above.</div>';
+        return;
+      }
+      
+      folderNames.forEach(folderName => {
+        const folderDiv = document.createElement("div");
+        folderDiv.style.cssText = "display:flex; justify-content:space-between; align-items:center; padding:8px; background:var(--panel); border:1px solid var(--border); border-radius:4px;";
+        
+        const folderInfo = document.createElement("div");
+        const folderUrls = state.folders[folderName] || [];
+        folderInfo.innerHTML = `<div style="font-weight:600;">${folderName}</div><div style="font-size:11px; color:var(--muted);">${folderUrls.length} release${folderUrls.length === 1 ? "" : "s"}</div>`;
+        
+        folderDiv.appendChild(folderInfo);
+        
+        if (folderName !== "starred") {
+          const deleteBtn = document.createElement("button");
+          deleteBtn.className = "button";
+          deleteBtn.textContent = "Delete";
+          deleteBtn.style.cssText = "padding:4px 8px; font-size:12px; background:#b83a3a; border-color:#b83a3a; color:#fff;";
+          deleteBtn.addEventListener("click", async () => {
+            if (!confirm(`Delete folder "${folderName}"? This cannot be undone.`)) return;
+            const success = await deleteFolder(folderName);
+            if (success) {
+              if (state.activeFolderFilter === folderName) {
+                state.activeFolderFilter = null;
+              }
+              renderFoldersList();
+              renderFolderButtons();
+              renderTable();
+            }
+          });
+          folderDiv.appendChild(deleteBtn);
+        }
+        
+        foldersList.appendChild(folderDiv);
+      });
+    }
+
+    function toggleFoldersPanel(open) {
+      if (!foldersBackdrop) return;
+      foldersBackdrop.style.display = open ? "flex" : "none";
+      if (open) {
+        renderFoldersList();
+      }
+    }
+
+    function showFolderMenu(evt, release, row) {
+      const existingMenu = document.querySelector(".folder-context-menu");
+      if (existingMenu) existingMenu.remove();
+      
+      const menu = document.createElement("div");
+      menu.className = "folder-context-menu";
+      
+      const rect = evt.currentTarget.getBoundingClientRect();
+      const menuLeft = rect.left;
+      const menuTop = rect.bottom + 4;
+      
+      menu.style.cssText = `
+        position: fixed;
+        left: ${menuLeft}px;
+        top: ${menuTop}px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 4px;
+        z-index: 10000;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        min-width: 180px;
+        max-height: 400px;
+        overflow-y: auto;
+      `;
+      
+      const url = release.url || releaseKey(release);
+      const folderNames = Object.keys(state.folders).sort();
+      
+      if (folderNames.length === 0) {
+        const noFoldersDiv = document.createElement("div");
+        noFoldersDiv.style.cssText = "padding: 8px; color: var(--muted); font-size: 12px;";
+        noFoldersDiv.textContent = "No folders yet";
+        menu.appendChild(noFoldersDiv);
+      } else {
+        const starredIndex = folderNames.indexOf("starred");
+        if (starredIndex > -1) {
+          folderNames.splice(starredIndex, 1);
+          folderNames.unshift("starred");
+        }
+        
+        folderNames.forEach(folderName => {
+          const folderUrls = state.folders[folderName] || [];
+          const isInFolder = folderUrls.includes(url);
+          
+          const item = document.createElement("button");
+          item.className = "button";
+          item.style.cssText = `
+            width: 100%;
+            text-align: left;
+            padding: 8px 12px;
+            background: ${isInFolder ? "rgba(100,168,255,0.2)" : "transparent"};
+            border: none;
+            font-size: 13px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+          `;
+          
+          const displayName = folderName === "starred" ? "⭐ Starred" : folderName;
+          const checkmark = isInFolder ? "✓ " : "";
+          item.textContent = `${checkmark}${displayName}`;
+          
+          item.addEventListener("mouseenter", () => {
+            item.style.background = isInFolder ? "rgba(100,168,255,0.3)" : "rgba(255,255,255,0.05)";
+          });
+          item.addEventListener("mouseleave", () => {
+            item.style.background = isInFolder ? "rgba(100,168,255,0.2)" : "transparent";
+          });
+          
+          item.addEventListener("click", async () => {
+            if (isInFolder) {
+              await removeFromFolder(folderName, url);
+              if (folderName === "starred") {
+                state.starred.delete(releaseKey(release));
+                const starBtn = row.querySelector("[data-star-btn]");
+                updateStarButton(starBtn, false);
+                row.classList.remove("starred");
+              }
+            } else {
+              await addToFolder(folderName, url);
+              if (folderName === "starred") {
+                state.starred.add(releaseKey(release));
+                const starBtn = row.querySelector("[data-star-btn]");
+                updateStarButton(starBtn, true);
+                row.classList.add("starred");
+              }
+            }
+            renderTable();
+            menu.remove();
+          });
+          
+          menu.appendChild(item);
+        });
+      }
+      
+      const divider = document.createElement("div");
+      divider.style.cssText = "height: 1px; background: var(--border); margin: 4px 0;";
+      menu.appendChild(divider);
+      
+      const addFolderItem = document.createElement("button");
+      addFolderItem.className = "button";
+      addFolderItem.style.cssText = `
+        width: 100%;
+        text-align: left;
+        padding: 8px 12px;
+        background: transparent;
+        border: none;
+        font-size: 13px;
+        cursor: pointer;
+        color: rgba(100,168,255,1);
+        font-weight: 600;
+      `;
+      addFolderItem.textContent = "+ Add new folder";
+      
+      addFolderItem.addEventListener("mouseenter", () => {
+        addFolderItem.style.background = "rgba(100,168,255,0.1)";
+      });
+      addFolderItem.addEventListener("mouseleave", () => {
+        addFolderItem.style.background = "transparent";
+      });
+      
+      addFolderItem.addEventListener("click", () => {
+        menu.remove();
+        toggleFoldersPanel(true);
+        if (newFolderNameInput) {
+          setTimeout(() => newFolderNameInput.focus(), 100);
+        }
+      });
+      
+      menu.appendChild(addFolderItem);
+      
+      const closeOnClick = (e) => {
+        if (!menu.contains(e.target)) {
+          menu.remove();
+          document.removeEventListener("click", closeOnClick);
+        }
+      };
+      setTimeout(() => document.addEventListener("click", closeOnClick), 0);
+      
+      document.body.appendChild(menu);
+      
+      const viewportHeight = window.innerHeight;
+      const menuRect = menu.getBoundingClientRect();
+      if (menuRect.bottom > viewportHeight) {
+        const newTop = rect.top - menuRect.height - 4;
+        if (newTop > 0) {
+          menu.style.top = `${newTop}px`;
+        }
+      }
+    }
+
+    function showFolderDropdown(evt, release, row, button) {
+      showFolderMenu(evt, release, row);
+    }
+
+    if (manageFoldersBtn) {
+      manageFoldersBtn.addEventListener("click", () => toggleFoldersPanel(true));
+    }
+    if (foldersClose) {
+      foldersClose.addEventListener("click", () => toggleFoldersPanel(false));
+    }
+    if (foldersBackdrop) {
+      foldersBackdrop.addEventListener("click", (e) => {
+        if (e.target === foldersBackdrop) toggleFoldersPanel(false);
+      });
+    }
+    if (createFolderBtn && newFolderNameInput) {
+      createFolderBtn.addEventListener("click", async () => {
+        const name = newFolderNameInput.value.trim();
+        if (!name) {
+          alert("Please enter a folder name");
+          return;
+        }
+        const success = await createFolder(name);
+        if (success) {
+          newFolderNameInput.value = "";
+          renderFoldersList();
+          renderFolderButtons();
+        }
+      });
+      newFolderNameInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          createFolderBtn.click();
+        }
+      });
     }
 
     function applyHideViewed(checked) {
@@ -1154,6 +1542,9 @@
     if (showStarredBtn) {
       showStarredBtn.addEventListener("click", () => {
         state.showOnlyStarred = !state.showOnlyStarred;
+        if (state.showOnlyStarred) {
+          state.activeFolderFilter = null;
+        }
         refreshToggleButtons();
         renderTable();
       });
@@ -1750,12 +2141,14 @@
       try {
         setLoading("Loading releases…");
         await fetchReleases();
-        const [viewed, starred] = await Promise.all([
+        const [viewed, starred, folders] = await Promise.all([
           loadViewedSet(),
           loadStarredSet(),
+          loadFolders(),
         ]);
         state.viewed = viewed || new Set();
         state.starred = starred || new Set();
+        state.folders = folders || { starred: [] };
         setDefaultDateFilters();
         renderTable();
         renderCalendar("range");
