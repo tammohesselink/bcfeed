@@ -26,7 +26,6 @@ from queue import SimpleQueue
 from werkzeug.serving import make_server, WSGIRequestHandler
 
 from bcfeed.bandcamp import (
-    extract_bc_meta,
     extract_bandcamp_description,
     build_embed_url,
 )
@@ -220,7 +219,7 @@ def _save_embed_cache(cache: dict) -> None:
 
 
 def _save_embed_metadata(
-    url: str, *, release_id=None, is_track=None, embed_url=None, description=None
+    url: str, *, release_id=None, is_track=None, embed_url=None, description=None, release_date=None
 ) -> None:
     if not url:
         return
@@ -231,6 +230,7 @@ def _save_embed_metadata(
         "is_track": existing.get("is_track"),
         "embed_url": existing.get("embed_url"),
         "description": existing.get("description"),
+        "release_date": existing.get("release_date"),
     }
     if release_id is not None:
         merged["release_id"] = release_id
@@ -240,6 +240,8 @@ def _save_embed_metadata(
         merged["embed_url"] = embed_url
     if description is not None:
         merged["description"] = description
+    if release_date is not None:
+        merged["release_date"] = release_date
     cache[url] = merged
     _save_embed_cache(cache)
 
@@ -328,6 +330,8 @@ def releases_endpoint():
                     rel["is_track"] = meta.get("is_track")
                 if meta.get("description"):
                     rel["description"] = meta.get("description")
+                if meta.get("release_date"):
+                    rel["release_date"] = meta.get("release_date")
     except Exception as exc:
         return _corsify(jsonify({"error": f"Failed to load releases: {exc}"})), 500
     return _corsify(jsonify({"releases": releases}))
@@ -456,8 +460,15 @@ def embed_meta():
 
     description = extract_bandcamp_description(html_text)
     item_id = extract_item_id(html_text)
+
+    if not item_id:
+        return _corsify(
+            jsonify({"error": "Unable to find item id"})
+        ), 404
+
     is_track = url_is_track(release_url)
     release_date = extract_release_date(html_text)
+    release_date_str = release_date.isoformat() if release_date else None
 
     embed_url = build_embed_url(item_id, is_track=is_track)
 
@@ -468,6 +479,7 @@ def embed_meta():
         is_track=is_track,
         embed_url=embed_url,
         description=description,
+        release_date=release_date_str,
     )
 
     response = jsonify(
@@ -476,7 +488,7 @@ def embed_meta():
             "is_track": is_track,
             "embed_url": embed_url,
             "description": description,
-            "release_date": release_date,
+            "release_date": release_date_str,
         }
     )
     return _corsify(response)

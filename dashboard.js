@@ -687,6 +687,14 @@
           if (!db) return -1;
           return da > db ? dir : -dir;
         }
+        if (sortKey === "release_date") {
+          const da = normalizeDateString(a.release_date);
+          const db = normalizeDateString(b.release_date);
+          if (da === db) return 0;
+          if (!da) return 1;
+          if (!db) return -1;
+          return da > db ? dir : -dir;
+        }
         const av = (a[sortKey] || "").toLowerCase();
         const bv = (b[sortKey] || "").toLowerCase();
         if (av === bv) return 0;
@@ -707,7 +715,7 @@
       const tr = document.createElement("tr");
       tr.className = "detail-row";
       const td = document.createElement("td");
-      td.colSpan = 6;
+      td.colSpan = 7;
 
       td.innerHTML = `
         <div class="detail-card">
@@ -783,6 +791,7 @@
           <td><a class="link" href="${pageUrlFor(release)}" target="_blank" rel="noopener">${release.artist || "—"}</a></td>
           <td data-title-cell><a class="link" href="${release.url || "#"}" target="_blank" rel="noopener" data-title-link>${release.title || "—"}</a>${state.showCachedBadges && release.embed_url ? ' <span class="cached-badge">cached</span>' : ''}</td>
           <td>${formatDate(release.date)}</td>
+          <td>${release.release_date ? formatDate(release.release_date) : "—"}</td>
         `;
         const existingRead = state.viewed.has(key);
         const initialDot = tr.querySelector(".row-dot");
