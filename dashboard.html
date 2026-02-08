@@ -76,7 +76,9 @@
             <span style="font-size:12px; color:var(--muted); font-weight:600; letter-spacing:0.2px;">SHOW ONLY:</span>
             <button id="hide-viewed-btn" class="button toggle-button" aria-pressed="false">Unseen</button>
             <button id="show-starred-btn" class="button toggle-button" aria-pressed="false">Starred</button>
+            <div id="folder-buttons" style="display:contents;"></div>
             <button id="hide-forthcoming-btn" class="button toggle-button" aria-pressed="false">Not forthcoming</button>
+            <button id="manage-folders-btn" class="button" aria-label="Manage folders" title="Manage folders" style="padding:6px 10px; font-size:14px;">📁</button>
             <button id="settings-btn" class="button" aria-label="Settings" title="Settings" style="padding:6px 10px; font-size:18px;">⚙️</button>
             <a href="readme" class="button" aria-label="Help" title="Help" target="_blank" rel="noopener" style="padding:6px 10px; font-size:18px;">?</a>
           </div>
@@ -178,6 +180,25 @@
       <p><a class="link" href="setup-gmail" target="_blank" rel="noopener">Show setup instructions</a></p>
       <div style="display:flex; justify-content:flex-end;">
         <button id="load-creds-continue" class="button">Continue</button>
+      </div>
+    </div>
+  </div>
+  <div id="folders-backdrop" class="settings-backdrop">
+    <div class="settings-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h2>Manage Folders</h2>
+        <button id="folders-close" class="button" aria-label="Close folders">✕</button>
+      </div>
+      <div style="margin-top:16px;">
+        <div style="font-size:12px; font-weight:600; letter-spacing:0.2px; color:var(--muted); margin-bottom:8px;">CREATE NEW FOLDER:</div>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="new-folder-name" placeholder="Folder name" style="flex:1; padding:6px 10px; border:1px solid var(--border); background:var(--panel); color:var(--text);" />
+          <button id="create-folder-btn" class="button" style="padding:6px 12px;">Create</button>
+        </div>
+      </div>
+      <div style="margin-top:24px;">
+        <div style="font-size:12px; font-weight:600; letter-spacing:0.2px; color:var(--muted); margin-bottom:8px;">EXISTING FOLDERS:</div>
+        <div id="folders-list" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
     </div>
   </div>
